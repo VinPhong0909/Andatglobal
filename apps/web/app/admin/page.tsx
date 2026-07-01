@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { ChangeEvent, FormEvent, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -8,16 +8,18 @@ import {
   BarChart3,
   Edit3,
   Eye,
+  ImagePlus,
   Leaf,
   LogOut,
   PackageCheck,
   Plus,
   Search,
   Trash2,
+  Upload,
   X,
 } from "lucide-react";
-import { categories } from "@/lib/data";
 import { MarketplaceProduct } from "@/lib/product-types";
+import type { ProductCategory } from "@/lib/categories-repository";
 
 type AdminProduct = MarketplaceProduct;
 type AdminUser = {
@@ -26,6 +28,8 @@ type AdminUser = {
   email: string;
   role: "admin";
 };
+
+const maxImageSize = 900 * 1024;
 
 const emptyForm: AdminProduct = {
   id: "",
@@ -53,11 +57,17 @@ const statusLabels: Record<NonNullable<AdminProduct["status"]>, string> = {
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(value);
 
+function defaultProductImage() {
+  return "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=900&q=80";
+}
+
 export default function AdminProductsPage() {
   const router = useRouter();
   const [admin, setAdmin] = useState<AdminUser | null>(null);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
   const [items, setItems] = useState<AdminProduct[]>([]);
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
+  const [newCategoryName, setNewCategoryName] = useState("");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -66,6 +76,7 @@ export default function AdminProductsPage() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
+  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -79,7 +90,7 @@ export default function AdminProductsPage() {
         }
 
         setAdmin(data.user);
-        await loadProducts();
+        await Promise.all([loadProducts(), loadCategories()]);
       } catch {
         router.replace("/admin/login?redirect=/admin");
       } finally {
@@ -89,6 +100,19 @@ export default function AdminProductsPage() {
 
     checkAuth();
   }, [router]);
+
+  const showNotice = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => setNotice(""), 2600);
+  };
+
+  const handleAuthError = (response: Response) => {
+    if (response.status === 401) {
+      router.replace("/admin/login?redirect=/admin");
+      return true;
+    }
+    return false;
+  };
 
   const loadProducts = async () => {
     setIsLoading(true);
@@ -110,10 +134,21 @@ export default function AdminProductsPage() {
     }
   };
 
-  const showNotice = (message: string) => {
-    setNotice(message);
-    window.setTimeout(() => setNotice(""), 2400);
+  const loadCategories = async () => {
+    const response = await fetch("/api/categories", { cache: "no-store" });
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || "Không tải được danh mục.");
+    }
+
+    setCategories(data.categories);
+    if (!form.category && data.categories[0]?.name) {
+      setForm((current) => ({ ...current, category: data.categories[0].name }));
+    }
   };
+
+  const categoryNames = useMemo(() => categories.map((category) => category.name), [categories]);
 
   const filteredItems = useMemo(() => {
     const keyword = query.trim().toLowerCase();
@@ -141,7 +176,7 @@ export default function AdminProductsPage() {
 
   const openCreateForm = () => {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, category: categoryNames[0] || "Rau" });
     setIsFormOpen(true);
   };
 
@@ -155,14 +190,62 @@ export default function AdminProductsPage() {
     setEditingId(null);
     setForm(emptyForm);
     setIsFormOpen(false);
+    setIsUploadingImage(false);
   };
 
-  const handleAuthError = (response: Response) => {
-    if (response.status === 401) {
-      router.replace("/admin/login?redirect=/admin");
-      return true;
+  const handleImageFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("Vui lòng chọn đúng file ảnh.");
+      return;
     }
-    return false;
+
+    if (file.size > maxImageSize) {
+      setError("Ảnh tải lên tối đa 900KB để lưu ổn định trong MongoDB.");
+      return;
+    }
+
+    setError("");
+    setIsUploadingImage(true);
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      setForm((current) => ({ ...current, image: String(reader.result || "") }));
+      setIsUploadingImage(false);
+    };
+    reader.onerror = () => {
+      setError("Không đọc được ảnh. Vui lòng thử ảnh khác.");
+      setIsUploadingImage(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const addCategory = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+
+    try {
+      const response = await fetch("/api/categories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCategoryName }),
+      });
+      const data = await response.json();
+
+      if (handleAuthError(response)) return;
+      if (!response.ok) {
+        throw new Error(data.error || "Không thêm được danh mục.");
+      }
+
+      setCategories((current) => [...current, data.category].sort((a, b) => a.name.localeCompare(b.name, "vi")));
+      setForm((current) => ({ ...current, category: data.category.name }));
+      setNewCategoryName("");
+      showNotice("Đã thêm danh mục mới.");
+    } catch (categoryError) {
+      setError(categoryError instanceof Error ? categoryError.message : "Không thêm được danh mục.");
+    }
   };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -176,9 +259,7 @@ export default function AdminProductsPage() {
       rating: Number(form.rating) || 5,
       sold: Number(form.sold) || 0,
       stock: Number(form.stock) || 0,
-      image:
-        form.image ||
-        "https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&w=900&q=80",
+      image: form.image || defaultProductImage(),
     };
 
     try {
@@ -336,7 +417,7 @@ export default function AdminProductsPage() {
             <p className="text-sm font-bold uppercase tracking-[0.18em] text-citrus">Quản trị sản phẩm</p>
             <h1 className="mt-2 text-3xl font-black sm:text-4xl">Admin quản lý nông sản</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-600">
-              Thêm, sửa, xóa, ẩn/hiện sản phẩm, cập nhật giá, ảnh, tồn kho và thông tin nhà cung cấp.
+              Thêm, sửa, xóa, ẩn/hiện sản phẩm, cập nhật ảnh, danh mục, giá, tồn kho và thông tin nhà cung cấp.
             </p>
             {notice ? (
               <div className="mt-3 inline-flex rounded-full bg-emerald-50 px-4 py-2 text-sm font-black text-leafDark">
@@ -379,127 +460,165 @@ export default function AdminProductsPage() {
           ))}
         </div>
 
-        <div className="mt-6 rounded-lg border border-emerald-100 bg-white p-4 shadow-sm">
-          <div className="grid gap-3 lg:grid-cols-[1fr_220px]">
-            <div className="flex items-center rounded-full border border-emerald-100 bg-field px-4 py-2.5">
-              <Search className="text-leaf" size={18} />
-              <input
-                className="w-full bg-transparent px-3 text-sm outline-none"
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Tìm theo tên sản phẩm, nhà cung cấp, địa phương..."
-                value={query}
-              />
+        <div className="mt-6 grid gap-4 lg:grid-cols-[1fr_360px]">
+          <div className="rounded-lg border border-emerald-100 bg-white p-4 shadow-sm">
+            <div className="grid gap-3 lg:grid-cols-[1fr_220px]">
+              <div className="flex items-center rounded-full border border-emerald-100 bg-field px-4 py-2.5">
+                <Search className="text-leaf" size={18} />
+                <input
+                  className="w-full bg-transparent px-3 text-sm outline-none"
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Tìm theo tên sản phẩm, nhà cung cấp, địa phương..."
+                  value={query}
+                />
+              </div>
+              <select
+                className="rounded-full border border-emerald-100 bg-field px-4 py-2.5 text-sm font-bold outline-none"
+                onChange={(event) => setStatus(event.target.value)}
+                value={status}
+              >
+                <option value="all">Tất cả trạng thái</option>
+                <option value="active">Đang bán</option>
+                <option value="draft">Bản nháp</option>
+                <option value="hidden">Đã ẩn</option>
+              </select>
             </div>
-            <select
-              className="rounded-full border border-emerald-100 bg-field px-4 py-2.5 text-sm font-bold outline-none"
-              onChange={(event) => setStatus(event.target.value)}
-              value={status}
-            >
-              <option value="all">Tất cả trạng thái</option>
-              <option value="active">Đang bán</option>
-              <option value="draft">Bản nháp</option>
-              <option value="hidden">Đã ẩn</option>
-            </select>
+
+            <div className="mt-4 overflow-x-auto">
+              {isLoading ? (
+                <div className="py-10 text-center text-sm font-bold text-slate-500">Đang tải sản phẩm từ MongoDB...</div>
+              ) : null}
+              <table className="w-full min-w-[980px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-emerald-100 text-xs uppercase tracking-[0.12em] text-slate-500">
+                    <th className="py-3 pr-4">Sản phẩm</th>
+                    <th className="px-4 py-3">Danh mục</th>
+                    <th className="px-4 py-3">Giá</th>
+                    <th className="px-4 py-3">Tồn kho</th>
+                    <th className="px-4 py-3">Trạng thái</th>
+                    <th className="px-4 py-3">Nhà cung cấp</th>
+                    <th className="py-3 pl-4 text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!isLoading &&
+                    filteredItems.map((product) => (
+                      <tr key={product.id} className="border-b border-emerald-50 last:border-0">
+                        <td className="py-4 pr-4">
+                          <div className="flex items-center gap-3">
+                            <img className="h-14 w-14 rounded-lg object-cover" src={product.image} alt={product.name} />
+                            <div>
+                              <b className="block">{product.name}</b>
+                              <span className="text-xs text-slate-500">{product.province} · {product.badge}</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-4 font-bold">{product.category}</td>
+                        <td className="px-4 py-4">
+                          <b className="block text-leafDark">{formatCurrency(product.price)}</b>
+                          {product.oldPrice ? <span className="text-xs text-slate-400 line-through">{formatCurrency(product.oldPrice)}</span> : null}
+                        </td>
+                        <td className="px-4 py-4">
+                          <span className={`rounded-full px-3 py-1 text-xs font-black ${product.stock <= 20 ? "bg-red-50 text-red-600" : "bg-emerald-50 text-leafDark"}`}>
+                            {product.stock} {product.unit}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4">
+                          <select
+                            className="rounded-full border border-emerald-100 bg-field px-3 py-2 text-xs font-black outline-none"
+                            onChange={(event) => updateStatus(product.id, event.target.value as AdminProduct["status"])}
+                            value={product.status}
+                          >
+                            {Object.entries(statusLabels).map(([value, label]) => (
+                              <option key={value} value={value}>{label}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-4 py-4 text-slate-600">{product.farm}</td>
+                        <td className="py-4 pl-4">
+                          <div className="flex justify-end gap-2">
+                            <Link
+                              className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
+                              href={`/products/${product.id}`}
+                              title="Xem"
+                            >
+                              <Eye size={16} />
+                            </Link>
+                            <button
+                              className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
+                              onClick={() => openEditForm(product)}
+                              title="Sửa"
+                              type="button"
+                            >
+                              <Edit3 size={16} />
+                            </button>
+                            <button
+                              className="grid h-9 w-9 place-items-center rounded-full border border-red-100 text-red-500"
+                              onClick={() => deleteProduct(product.id)}
+                              title="Xóa"
+                              type="button"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+              {!isLoading && filteredItems.length === 0 ? (
+                <div className="py-10 text-center text-sm font-bold text-slate-500">
+                  Không có sản phẩm phù hợp.
+                  <button
+                    className="ml-2 rounded-full bg-emerald-50 px-4 py-2 text-leafDark"
+                    onClick={() => {
+                      setQuery("");
+                      setStatus("all");
+                    }}
+                    type="button"
+                  >
+                    Xóa bộ lọc
+                  </button>
+                </div>
+              ) : null}
+            </div>
           </div>
 
-          <div className="mt-4 overflow-x-auto">
-            {isLoading ? (
-              <div className="py-10 text-center text-sm font-bold text-slate-500">Đang tải sản phẩm từ MongoDB...</div>
-            ) : null}
-            <table className="w-full min-w-[980px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-emerald-100 text-xs uppercase tracking-[0.12em] text-slate-500">
-                  <th className="py-3 pr-4">Sản phẩm</th>
-                  <th className="px-4 py-3">Danh mục</th>
-                  <th className="px-4 py-3">Giá</th>
-                  <th className="px-4 py-3">Tồn kho</th>
-                  <th className="px-4 py-3">Trạng thái</th>
-                  <th className="px-4 py-3">Nhà cung cấp</th>
-                  <th className="py-3 pl-4 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {!isLoading &&
-                  filteredItems.map((product) => (
-                    <tr key={product.id} className="border-b border-emerald-50 last:border-0">
-                      <td className="py-4 pr-4">
-                        <div className="flex items-center gap-3">
-                          <img className="h-14 w-14 rounded-lg object-cover" src={product.image} alt={product.name} />
-                          <div>
-                            <b className="block">{product.name}</b>
-                            <span className="text-xs text-slate-500">{product.province} · {product.badge}</span>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-4 font-bold">{product.category}</td>
-                      <td className="px-4 py-4">
-                        <b className="block text-leafDark">{formatCurrency(product.price)}</b>
-                        {product.oldPrice ? <span className="text-xs text-slate-400 line-through">{formatCurrency(product.oldPrice)}</span> : null}
-                      </td>
-                      <td className="px-4 py-4">
-                        <span className={`rounded-full px-3 py-1 text-xs font-black ${product.stock <= 20 ? "bg-red-50 text-red-600" : "bg-emerald-50 text-leafDark"}`}>
-                          {product.stock} {product.unit}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4">
-                        <select
-                          className="rounded-full border border-emerald-100 bg-field px-3 py-2 text-xs font-black outline-none"
-                          onChange={(event) => updateStatus(product.id, event.target.value as AdminProduct["status"])}
-                          value={product.status}
-                        >
-                          <option value="active">Đang bán</option>
-                          <option value="draft">Bản nháp</option>
-                          <option value="hidden">Đã ẩn</option>
-                        </select>
-                      </td>
-                      <td className="px-4 py-4 text-slate-600">{product.farm}</td>
-                      <td className="py-4 pl-4">
-                        <div className="flex justify-end gap-2">
-                          <Link
-                            className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
-                            href={`/products/${product.id}`}
-                            title="Xem"
-                          >
-                            <Eye size={16} />
-                          </Link>
-                          <button
-                            className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
-                            onClick={() => openEditForm(product)}
-                            title="Sửa"
-                            type="button"
-                          >
-                            <Edit3 size={16} />
-                          </button>
-                          <button
-                            className="grid h-9 w-9 place-items-center rounded-full border border-red-100 text-red-500"
-                            onClick={() => deleteProduct(product.id)}
-                            title="Xóa"
-                            type="button"
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-            {!isLoading && filteredItems.length === 0 ? (
-              <div className="py-10 text-center text-sm font-bold text-slate-500">
-                Không có sản phẩm phù hợp.
+          <aside className="rounded-lg border border-emerald-100 bg-white p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.16em] text-citrus">Danh mục</p>
+                <h2 className="mt-1 text-xl font-black">Quản lý danh mục</h2>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-black text-leafDark">{categories.length}</span>
+            </div>
+            <form className="mt-4 flex gap-2" onSubmit={addCategory}>
+              <input
+                className="min-w-0 flex-1 rounded-full border border-emerald-100 bg-field px-4 py-2.5 text-sm outline-none focus:border-leaf"
+                onChange={(event) => setNewCategoryName(event.target.value)}
+                placeholder="Ví dụ: Nấm sạch"
+                value={newCategoryName}
+              />
+              <button className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-leaf text-white" type="submit" title="Thêm danh mục">
+                <Plus size={18} />
+              </button>
+            </form>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {categoryNames.map((category) => (
                 <button
-                  className="ml-2 rounded-full bg-emerald-50 px-4 py-2 text-leafDark"
+                  className="rounded-full border border-emerald-100 bg-field px-3 py-1.5 text-xs font-black text-slate-700 hover:border-leaf hover:bg-emerald-50"
+                  key={category}
                   onClick={() => {
-                    setQuery("");
                     setStatus("all");
+                    setQuery(category);
                   }}
                   type="button"
                 >
-                  Xóa bộ lọc
+                  {category}
                 </button>
-              </div>
-            ) : null}
-          </div>
+              ))}
+            </div>
+          </aside>
         </div>
       </section>
 
@@ -516,57 +635,80 @@ export default function AdminProductsPage() {
               </button>
             </div>
 
-            <div className="mt-5 grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm font-bold">
-                Tên sản phẩm
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Danh mục
-                <select className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
-                  {categories.map((category) => <option key={category} value={category}>{category}</option>)}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Giá bán
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} required type="number" value={form.price} onChange={(event) => setForm({ ...form, price: Number(event.target.value) })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Giá gốc/giá so sánh
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} type="number" value={form.oldPrice ?? ""} onChange={(event) => setForm({ ...form, oldPrice: event.target.value ? Number(event.target.value) : undefined })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Tồn kho
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} required type="number" value={form.stock} onChange={(event) => setForm({ ...form, stock: Number(event.target.value) })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Đơn vị
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Tỉnh/thành xuất xứ
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.province} onChange={(event) => setForm({ ...form, province: event.target.value })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Nhà cung cấp
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.farm} onChange={(event) => setForm({ ...form, farm: event.target.value })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Chứng nhận/nhãn
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.badge} onChange={(event) => setForm({ ...form, badge: event.target.value })} />
-              </label>
-              <label className="grid gap-2 text-sm font-bold">
-                Trạng thái
-                <select className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as AdminProduct["status"] })}>
-                  {Object.entries(statusLabels).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm font-bold md:col-span-2">
-                URL ảnh sản phẩm
-                <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" placeholder="https://..." value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })} />
-              </label>
+            <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
+              <div>
+                <div className="overflow-hidden rounded-lg border border-emerald-100 bg-field">
+                  {form.image ? (
+                    <img className="aspect-square w-full object-cover" src={form.image} alt="Ảnh sản phẩm" />
+                  ) : (
+                    <div className="grid aspect-square place-items-center text-center text-sm font-bold text-slate-500">
+                      <ImagePlus className="mx-auto mb-2 text-leaf" size={30} />
+                      Chưa có ảnh
+                    </div>
+                  )}
+                </div>
+                <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-full border border-emerald-100 bg-white px-4 py-3 text-sm font-black text-leafDark hover:bg-emerald-50">
+                  <Upload size={17} />
+                  {isUploadingImage ? "Đang đọc ảnh..." : "Tải ảnh từ máy"}
+                  <input accept="image/*" className="hidden" type="file" onChange={handleImageFile} />
+                </label>
+                <p className="mt-2 text-xs leading-5 text-slate-500">
+                  Ảnh sẽ được lưu trực tiếp vào MongoDB dưới dạng base64. Nên dùng ảnh nhỏ hơn 900KB.
+                </p>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm font-bold">
+                  Tên sản phẩm
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Danh mục
+                  <select className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>
+                    {categoryNames.map((category) => <option key={category} value={category}>{category}</option>)}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Giá bán
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} required type="number" value={form.price} onChange={(event) => setForm({ ...form, price: Number(event.target.value) })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Giá gốc/giá so sánh
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} type="number" value={form.oldPrice ?? ""} onChange={(event) => setForm({ ...form, oldPrice: event.target.value ? Number(event.target.value) : undefined })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Tồn kho
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" min={0} required type="number" value={form.stock} onChange={(event) => setForm({ ...form, stock: Number(event.target.value) })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Đơn vị
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.unit} onChange={(event) => setForm({ ...form, unit: event.target.value })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Tỉnh/thành xuất xứ
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.province} onChange={(event) => setForm({ ...form, province: event.target.value })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Nhà cung cấp
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" required value={form.farm} onChange={(event) => setForm({ ...form, farm: event.target.value })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Chứng nhận/nhãn
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.badge} onChange={(event) => setForm({ ...form, badge: event.target.value })} />
+                </label>
+                <label className="grid gap-2 text-sm font-bold">
+                  Trạng thái
+                  <select className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as AdminProduct["status"] })}>
+                    {Object.entries(statusLabels).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm font-bold md:col-span-2">
+                  URL ảnh hoặc dữ liệu ảnh
+                  <input className="rounded-lg border border-emerald-100 px-4 py-3 font-normal outline-none focus:border-leaf" placeholder="https://... hoặc tải ảnh từ máy" value={form.image} onChange={(event) => setForm({ ...form, image: event.target.value })} />
+                </label>
+              </div>
             </div>
 
             <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">

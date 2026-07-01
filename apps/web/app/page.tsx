@@ -24,7 +24,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { CartCount } from "@/components/CartCount";
-import { categories, dashboardStats } from "@/lib/data";
+import { dashboardStats } from "@/lib/data";
+import { listCategories } from "@/lib/categories-repository";
 import { listProducts } from "@/lib/products-repository";
 import { MarketplaceProduct } from "@/lib/product-types";
 
@@ -197,7 +198,7 @@ function Hero({ products }: { products: MarketplaceProduct[] }) {
   );
 }
 
-function CategoryStrip() {
+function CategoryStrip({ categories }: { categories: string[] }) {
   return (
     <section className="relative z-10 -mt-6 mx-auto max-w-7xl px-4 lg:px-6">
       <div className="rounded-lg border border-emerald-100 bg-white p-3 shadow-soft">
@@ -541,12 +542,13 @@ function NewsSection() {
 
 export default async function HomePage() {
   const products = await listProducts();
+  const categories = (await listCategories()).map((category) => category.name);
 
   return (
     <main>
       <Header />
       <Hero products={products} />
-      <CategoryStrip />
+      <CategoryStrip categories={categories} />
       <FeatureBand />
       <ProductSections products={products} />
       <FarmSpotlight />
