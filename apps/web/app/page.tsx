@@ -126,15 +126,15 @@ function Hero({ products }: { products: MarketplaceProduct[] }) {
         alt="Cánh đồng nông sản sạch"
       />
       <div className="absolute inset-0 bg-[linear-gradient(105deg,rgba(5,46,22,.90),rgba(15,122,53,.64),rgba(255,255,255,.06))]" />
-      <div className="relative mx-auto grid min-h-[620px] max-w-7xl items-end gap-8 px-4 pb-8 pt-16 lg:grid-cols-[1.05fr_.95fr] lg:px-6 lg:pb-14">
+      <div className="relative mx-auto grid min-h-[520px] max-w-7xl items-end gap-6 px-4 pb-7 pt-10 sm:min-h-[620px] lg:grid-cols-[1.05fr_.95fr] lg:px-6 lg:pb-14">
         <div className="pb-4 text-white">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/14 px-4 py-2 text-sm font-semibold backdrop-blur">
+          <div className="inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/14 px-3 py-2 text-xs font-semibold backdrop-blur sm:px-4 sm:text-sm">
             <Sparkles size={16} /> Từ nông trại Việt đến bàn ăn mỗi ngày
           </div>
-          <h1 className="mt-5 max-w-3xl text-4xl font-black leading-[1.04] sm:text-5xl lg:text-6xl">
+          <h1 className="mt-5 max-w-3xl text-3xl font-black leading-tight sm:text-5xl lg:text-6xl">
             Mua nông sản sạch, rõ nguồn gốc, giao nhanh trong ngày
           </h1>
-          <p className="mt-5 max-w-2xl text-base leading-8 text-emerald-50 sm:text-lg">
+          <p className="mt-4 max-w-2xl text-sm leading-7 text-emerald-50 sm:mt-5 sm:text-lg sm:leading-8">
             Kết nối trực tiếp nông dân, hợp tác xã và trang trại uy tín với gia đình, nhà hàng, khách sạn và siêu thị trên một nền tảng hiện đại.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row">
@@ -145,14 +145,14 @@ function Hero({ products }: { products: MarketplaceProduct[] }) {
               Mở gian hàng
             </a>
           </div>
-          <div className="mt-8 grid max-w-2xl grid-cols-3 gap-3">
+          <div className="mt-7 grid max-w-2xl grid-cols-3 gap-2 sm:gap-3">
             {[
               ["2h", "giao nội thành"],
               ["680+", "trang trại"],
               ["4.9/5", "đánh giá"],
             ].map(([value, label]) => (
-              <div key={label} className="rounded-lg border border-white/15 bg-white/12 p-4 backdrop-blur">
-                <b className="block text-2xl">{value}</b>
+              <div key={label} className="rounded-lg border border-white/15 bg-white/12 p-3 backdrop-blur sm:p-4">
+                <b className="block text-xl sm:text-2xl">{value}</b>
                 <span className="text-xs font-semibold text-emerald-50">{label}</span>
               </div>
             ))}
@@ -306,7 +306,7 @@ function ProductSections({ products }: { products: MarketplaceProduct[] }) {
           </button>
         ))}
       </div>
-      <div className="mt-6 grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      <div className="mt-6 grid grid-cols-1 gap-4 min-[430px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
         {products.map((product) => (
           <Link key={product.id} href={`/products/${product.id}`} className="block">
             <ProductCard product={product} />

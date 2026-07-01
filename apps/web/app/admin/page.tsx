@@ -484,10 +484,73 @@ export default function AdminProductsPage() {
               </select>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
+            <div className="mt-4">
               {isLoading ? (
                 <div className="py-10 text-center text-sm font-bold text-slate-500">Đang tải sản phẩm từ MongoDB...</div>
               ) : null}
+
+              {!isLoading && filteredItems.length > 0 ? (
+                <div className="grid gap-3 lg:hidden">
+                  {filteredItems.map((product) => (
+                    <article key={product.id} className="rounded-lg border border-emerald-100 bg-white p-3 shadow-sm">
+                      <div className="flex gap-3">
+                        <img className="h-20 w-20 shrink-0 rounded-lg object-cover" src={product.image} alt={product.name} />
+                        <div className="min-w-0 flex-1">
+                          <div className="break-anywhere font-black leading-snug">{product.name}</div>
+                          <div className="mt-1 text-xs font-bold text-slate-500">{product.category} · {product.province}</div>
+                          <div className="mt-2 text-sm font-black text-leafDark">{formatCurrency(product.price)}</div>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-lg bg-field p-3">
+                          <span className="block font-bold text-slate-500">Tồn kho</span>
+                          <b>{product.stock} {product.unit}</b>
+                        </div>
+                        <div className="rounded-lg bg-field p-3">
+                          <span className="block font-bold text-slate-500">Nhà cung cấp</span>
+                          <b className="break-anywhere">{product.farm}</b>
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <select
+                          className="min-w-0 flex-1 rounded-full border border-emerald-100 bg-field px-3 py-2 text-xs font-black outline-none"
+                          onChange={(event) => updateStatus(product.id, event.target.value as AdminProduct["status"])}
+                          value={product.status}
+                        >
+                          {Object.entries(statusLabels).map(([value, label]) => (
+                            <option key={value} value={value}>{label}</option>
+                          ))}
+                        </select>
+                        <Link
+                          className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
+                          href={`/products/${product.id}`}
+                          title="Xem"
+                        >
+                          <Eye size={16} />
+                        </Link>
+                        <button
+                          className="grid h-9 w-9 place-items-center rounded-full border border-emerald-100 text-leafDark"
+                          onClick={() => openEditForm(product)}
+                          title="Sửa"
+                          type="button"
+                        >
+                          <Edit3 size={16} />
+                        </button>
+                        <button
+                          className="grid h-9 w-9 place-items-center rounded-full border border-red-100 text-red-500"
+                          onClick={() => deleteProduct(product.id)}
+                          title="Xóa"
+                          type="button"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : null}
+
+              <div className="hidden overflow-x-auto lg:block">
               <table className="w-full min-w-[980px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-emerald-100 text-xs uppercase tracking-[0.12em] text-slate-500">
@@ -566,6 +629,7 @@ export default function AdminProductsPage() {
                     ))}
                 </tbody>
               </table>
+              </div>
               {!isLoading && filteredItems.length === 0 ? (
                 <div className="py-10 text-center text-sm font-bold text-slate-500">
                   Không có sản phẩm phù hợp.

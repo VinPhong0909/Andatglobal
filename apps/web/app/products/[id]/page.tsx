@@ -28,9 +28,9 @@ export async function generateMetadata({ params }: { params: { id: string } }) {
   const product = await getProduct(params.id);
 
   return {
-    title: product ? `${product.name} | Andat Global` : "S�n ph�m | Andat Global",
+    title: product ? `${product.name} | Andat Global` : "Sản phẩm | Andat Global",
     description: product
-      ? `${product.name} t� ${product.farm}, xu�t x� ${product.province}.`
+      ? `${product.name} từ ${product.farm}, xuất xứ ${product.province}.`
       : "Chi tiết sản phẩm nông sản sạch.",
   };
 }
